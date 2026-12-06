@@ -1,0 +1,1754 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>O-Bun — Order &amp; QR Payment Tracking System</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&family=JetBrains+Mono:wght@600;700&display=swap" rel="stylesheet">
+    <script>
+        tailwind.config = {
+            theme: {
+                extend: {
+                    fontFamily: {
+                        sans: ['Inter', 'sans-serif'],
+                        mono: ['JetBrains Mono', 'monospace'],
+                    },
+                    colors: {
+                        shopee: {
+                            50: '#fff5f2',
+                            100: '#ffe6e0',
+                            200: '#ffc7ba',
+                            300: '#ff9d87',
+                            400: '#ff6b4a',
+                            500: '#ee4d2d',
+                            600: '#d73211',
+                            700: '#b32408',
+                        }
+                    }
+                }
+            }
+        }
+    </script>
+    <style>
+        /* Strictly preserve exact original QR image pixels, aspect ratio, and scannability */
+        .exact-qr-img {
+            width: 100%;
+            height: auto;
+            object-fit: contain;
+            display: block;
+            border-radius: 0;
+            filter: none;
+            transform: none;
+        }
+        .exact-qr-fullscreen {
+            max-width: 94vw;
+            max-height: 82vh;
+            width: auto;
+            height: auto;
+            object-fit: contain;
+            display: block;
+            filter: none;
+            transform: none;
+        }
+        @keyframes fadeUp {
+            from { opacity: 0; transform: translateY(8px); }
+            to { opacity: 1; transform: translateY(0); }
+        }
+        .animate-fade-up {
+            animation: fadeUp 0.22s ease-out forwards;
+        }
+    </style>
+</head>
+<body class="bg-gray-50 text-gray-800 min-h-screen flex flex-col selection:bg-shopee-500 selection:text-white">
+
+    <!-- ==================== TOAST NOTIFICATION CONTAINER ==================== -->
+    <div id="toastContainer" class="fixed top-20 right-4 z-50 flex flex-col gap-2 max-w-xs w-full pointer-events-none"></div>
+
+    <!-- ==================== TOP SHOPEE-INSPIRED HEADER ==================== -->
+    <header class="sticky top-0 z-40 bg-gradient-to-r from-shopee-600 via-shopee-500 to-orange-500 text-white shadow-md">
+        <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between gap-2">
+            <!-- Brand Logo -->
+            <button type="button" onclick="switchView('order')" class="flex items-center gap-2.5 text-left focus:outline-none group shrink-0">
+                <div class="w-10 h-10 rounded-xl bg-white text-shopee-500 flex items-center justify-center font-black text-xl shadow-sm group-hover:scale-105 transition-transform">
+                    O
+                </div>
+                <div>
+                    <div class="flex items-center gap-2">
+                        <span class="font-black text-lg sm:text-xl tracking-tight leading-none">O-Bun</span>
+                        <span class="bg-white/20 text-white text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-full">Official</span>
+                    </div>
+                    <p class="text-[11px] text-orange-100 hidden sm:block mt-0.5">Order &amp; QR Payment Tracking System</p>
+                </div>
+            </button>
+
+            <!-- Navigation Tabs -->
+            <nav class="flex items-center bg-black/15 p-1 rounded-xl gap-1">
+                <button type="button" id="nav-order" onclick="switchView('order')" class="px-3 py-1.5 rounded-lg text-xs sm:text-sm font-bold bg-white text-shopee-600 shadow-xs transition-all">
+                    New Order
+                </button>
+                <button type="button" id="nav-checkout" onclick="switchView('checkout')" class="px-3 py-1.5 rounded-lg text-xs sm:text-sm font-bold text-white hover:bg-white/10 transition-all">
+                    QR Checkout
+                </button>
+                <button type="button" id="nav-admin" onclick="switchView('admin')" class="px-3 py-1.5 rounded-lg text-xs sm:text-sm font-bold text-white hover:bg-white/10 transition-all flex items-center gap-1.5">
+                    <span>Admin Dashboard</span>
+                    <span id="navBadgeSubmitted" class="hidden bg-amber-300 text-shopee-700 text-[10px] font-black px-1.5 py-0.2 rounded-full">0</span>
+                </button>
+            </nav>
+
+            <!-- Reset Demo Button -->
+            <button type="button" onclick="confirmResetSampleOrders()" class="hidden md:inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white/15 hover:bg-white/25 text-xs font-semibold text-white transition-colors">
+                Reset Demo
+            </button>
+        </div>
+    </header>
+
+    <!-- ==================== PRICING BANNER ==================== -->
+    <div class="bg-white border-b border-orange-100 text-xs py-2 px-4">
+        <div class="max-w-7xl mx-auto flex flex-wrap items-center justify-center sm:justify-between gap-2 text-gray-600">
+            <div class="flex items-center gap-3 sm:gap-4">
+                <span><strong class="text-shopee-500">Single Purchase:</strong> 1 O-Bun = RM 2.00</span>
+                <span class="text-gray-300">|</span>
+                <span><strong class="text-shopee-500">Bundle Purchase:</strong> Any 3 O-Buns = RM 5.00</span>
+            </div>
+            <div class="text-[11px] font-semibold text-gray-500">
+                Flavours: <strong class="text-gray-800">Chocolate</strong> &bull; <strong class="text-gray-800">Strawberry</strong> &bull; <strong class="text-gray-800">Blueberry</strong>
+            </div>
+        </div>
+    </div>
+
+    <!-- ==================== MAIN APPLICATION CONTAINER ==================== -->
+    <main class="flex-grow max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-6">
+
+        <!-- =====================================================================
+             VIEW 1: NEW ORDER PAGE
+        ===================================================================== -->
+        <section id="view-order" class="max-w-5xl mx-auto animate-fade-up">
+            <div class="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+
+                <!-- Left Column: Order Form -->
+                <div class="lg:col-span-7 bg-white rounded-2xl border border-gray-200 shadow-sm overflow-hidden">
+                    <div class="bg-shopee-50 border-b border-shopee-100 px-6 py-4 flex items-center justify-between">
+                        <div>
+                            <h1 class="text-lg font-extrabold text-gray-900">O-Bun Customer Order Form</h1>
+                            <p class="text-xs text-gray-500">Select flavours and click Checkout to proceed to DuitNow / ShopeePay QR</p>
+                        </div>
+                        <span class="px-3 py-1 rounded-xl bg-shopee-500 text-white font-black text-xs shadow-xs">O-Bun</span>
+                    </div>
+
+                    <form id="newOrderForm" onsubmit="handleCheckoutSubmit(event)" class="p-6 space-y-5">
+                        <!-- Customer Name (Required) -->
+                        <div>
+                            <label for="custNameInput" class="block text-xs font-bold uppercase tracking-wider text-gray-700 mb-1.5">
+                                Customer Name <span class="text-shopee-500">*</span>
+                            </label>
+                            <input type="text" id="custNameInput" required placeholder="Enter customer full name"
+                                class="w-full px-4 py-2.5 rounded-xl bg-gray-50 border border-gray-200 text-sm font-medium focus:bg-white focus:outline-none focus:ring-2 focus:ring-shopee-500 transition-all">
+                        </div>
+
+                        <!-- Order Type -->
+                        <div>
+                            <label class="block text-xs font-bold uppercase tracking-wider text-gray-700 mb-2">
+                                Order Type <span class="text-shopee-500">*</span>
+                            </label>
+                            <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                                <label class="cursor-pointer">
+                                    <input type="radio" name="orderType" value="Single" checked onchange="onOrderTypeChanged()" class="peer sr-only">
+                                    <div class="p-3.5 rounded-xl border-2 border-gray-200 bg-white peer-checked:border-shopee-500 peer-checked:bg-shopee-50/70 transition-all">
+                                        <div class="flex items-center justify-between">
+                                            <span class="font-extrabold text-sm text-gray-900">Single Purchase</span>
+                                            <span class="text-xs font-extrabold px-2 py-0.5 rounded bg-gray-100 text-gray-700">RM 2 / pc</span>
+                                        </div>
+                                        <p class="text-[11px] text-gray-500 mt-1">1 O-Bun = RM2 &bull; 2 O-Buns = RM4</p>
+                                    </div>
+                                </label>
+
+                                <label class="cursor-pointer">
+                                    <input type="radio" name="orderType" value="Bundle" onchange="onOrderTypeChanged()" class="peer sr-only">
+                                    <div class="p-3.5 rounded-xl border-2 border-gray-200 bg-white peer-checked:border-shopee-500 peer-checked:bg-shopee-50/70 transition-all">
+                                        <div class="flex items-center justify-between">
+                                            <span class="font-extrabold text-sm text-gray-900">Bundle (3 for RM5)</span>
+                                            <span class="text-xs font-extrabold px-2 py-0.5 rounded bg-shopee-500 text-white">SAVE RM1</span>
+                                        </div>
+                                        <p class="text-[11px] text-gray-500 mt-1">Any 3 = RM5 &bull; 6 = RM10 &bull; 9 = RM15</p>
+                                    </div>
+                                </label>
+                            </div>
+                        </div>
+
+                        <!-- Quantity Selector -->
+                        <div>
+                            <div class="flex items-center justify-between mb-1.5">
+                                <label id="qtyLabel" class="block text-xs font-bold uppercase tracking-wider text-gray-700">
+                                    Quantity (Pieces) <span class="text-shopee-500">*</span>
+                                </label>
+                                <span id="qtyBadge" class="text-xs font-bold text-shopee-600 bg-shopee-50 px-2.5 py-0.5 rounded-full">
+                                    1 O-Bun Total
+                                </span>
+                            </div>
+
+                            <div class="flex items-center gap-3">
+                                <button type="button" onclick="adjustQty(-1)" class="w-11 h-11 rounded-xl border border-gray-200 bg-gray-50 hover:bg-shopee-500 hover:text-white hover:border-shopee-500 font-extrabold text-lg transition-colors">
+                                    -
+                                </button>
+                                <input type="number" id="qtyInput" value="1" min="1" max="50" oninput="onQtyInputChanged()"
+                                    class="w-24 text-center py-2.5 rounded-xl bg-gray-50 border border-gray-200 text-base font-extrabold text-gray-900 focus:bg-white focus:outline-none focus:ring-2 focus:ring-shopee-500">
+                                <button type="button" onclick="adjustQty(1)" class="w-11 h-11 rounded-xl bg-shopee-500 hover:bg-shopee-600 text-white font-extrabold text-lg shadow-xs transition-colors">
+                                    +
+                                </button>
+                                <span id="qtyHelperText" class="text-xs text-gray-500 font-medium">
+                                    piece(s) &times; RM 2.00
+                                </span>
+                            </div>
+
+                            <!-- Upsell tip if Single >= 3 -->
+                            <div id="upsellBanner" class="hidden mt-2.5 p-2.5 rounded-xl bg-amber-50 border border-amber-200 flex items-center justify-between gap-2 text-xs">
+                                <span class="text-amber-800 font-medium">
+                                    Buying 3 or more? Switch to <strong>Bundle Purchase (Any 3 for RM5)</strong> to save!
+                                </span>
+                                <button type="button" onclick="convertToBundle()" class="px-2.5 py-1 rounded-lg bg-amber-500 hover:bg-amber-600 text-white font-bold shrink-0">
+                                    Switch to Bundle
+                                </button>
+                            </div>
+                        </div>
+
+                        <!-- Flavour Selection (Single Flavour vs Mix & Match) -->
+                        <div>
+                            <div class="flex items-center justify-between mb-2">
+                                <label class="block text-xs font-bold uppercase tracking-wider text-gray-700">
+                                    Flavour Selection <span class="text-shopee-500">*</span>
+                                </label>
+                                <button type="button" id="toggleMixBtn" onclick="toggleMixFlavours()" class="hidden text-xs font-bold text-shopee-600 hover:underline">
+                                    Mix Flavours Across Pieces
+                                </button>
+                            </div>
+
+                            <!-- Single Flavour Choice -->
+                            <div id="singleFlavourBox" class="grid grid-cols-3 gap-2.5">
+                                <label class="cursor-pointer">
+                                    <input type="radio" name="flavour" value="Chocolate" checked onchange="recalculateTotals()" class="peer sr-only">
+                                    <div class="p-3 rounded-xl border-2 border-gray-200 text-center peer-checked:border-shopee-500 peer-checked:bg-shopee-50 transition-all">
+                                        <span class="w-7 h-7 rounded-full bg-amber-900 text-white font-bold text-xs flex items-center justify-center mx-auto mb-1">C</span>
+                                        <span class="block text-xs font-extrabold text-gray-800">Chocolate</span>
+                                    </div>
+                                </label>
+
+                                <label class="cursor-pointer">
+                                    <input type="radio" name="flavour" value="Strawberry" onchange="recalculateTotals()" class="peer sr-only">
+                                    <div class="p-3 rounded-xl border-2 border-gray-200 text-center peer-checked:border-shopee-500 peer-checked:bg-shopee-50 transition-all">
+                                        <span class="w-7 h-7 rounded-full bg-rose-500 text-white font-bold text-xs flex items-center justify-center mx-auto mb-1">S</span>
+                                        <span class="block text-xs font-extrabold text-gray-800">Strawberry</span>
+                                    </div>
+                                </label>
+
+                                <label class="cursor-pointer">
+                                    <input type="radio" name="flavour" value="Blueberry" onchange="recalculateTotals()" class="peer sr-only">
+                                    <div class="p-3 rounded-xl border-2 border-gray-200 text-center peer-checked:border-shopee-500 peer-checked:bg-shopee-50 transition-all">
+                                        <span class="w-7 h-7 rounded-full bg-indigo-600 text-white font-bold text-xs flex items-center justify-center mx-auto mb-1">B</span>
+                                        <span class="block text-xs font-extrabold text-gray-800">Blueberry</span>
+                                    </div>
+                                </label>
+                            </div>
+
+                            <!-- Mix & Match Distribution Box -->
+                            <div id="mixFlavourBox" class="hidden bg-gray-50 border border-gray-200 rounded-xl p-3.5 space-y-2.5">
+                                <div class="flex items-center justify-between text-xs">
+                                    <span class="font-bold text-gray-700">Distribute <strong id="mixTargetPieces" class="text-shopee-600">3</strong> O-Buns across flavours:</span>
+                                    <span id="mixStatusBadge" class="font-extrabold text-emerald-600">3/3 Matched</span>
+                                </div>
+                                <div class="grid grid-cols-3 gap-2">
+                                    <div class="bg-white p-2.5 rounded-xl border border-gray-200 text-center">
+                                        <span class="block text-[11px] font-bold text-gray-700 mb-1">Chocolate</span>
+                                        <input type="number" id="mixChoc" min="0" value="1" oninput="validateMixCounts()" class="w-full text-center py-1 rounded-lg bg-gray-50 border border-gray-200 text-sm font-extrabold">
+                                    </div>
+                                    <div class="bg-white p-2.5 rounded-xl border border-gray-200 text-center">
+                                        <span class="block text-[11px] font-bold text-gray-700 mb-1">Strawberry</span>
+                                        <input type="number" id="mixStraw" min="0" value="1" oninput="validateMixCounts()" class="w-full text-center py-1 rounded-lg bg-gray-50 border border-gray-200 text-sm font-extrabold">
+                                    </div>
+                                    <div class="bg-white p-2.5 rounded-xl border border-gray-200 text-center">
+                                        <span class="block text-[11px] font-bold text-gray-700 mb-1">Blueberry</span>
+                                        <input type="number" id="mixBlue" min="0" value="1" oninput="validateMixCounts()" class="w-full text-center py-1 rounded-lg bg-gray-50 border border-gray-200 text-sm font-extrabold">
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- Optional Phone & Order Notes -->
+                        <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                            <div>
+                                <label for="custPhoneInput" class="block text-xs font-bold uppercase tracking-wider text-gray-700 mb-1.5">
+                                    Phone Number <span class="text-gray-400 font-normal">(Optional)</span>
+                                </label>
+                                <input type="tel" id="custPhoneInput" placeholder="e.g., 012-3456789"
+                                    class="w-full px-3.5 py-2.5 rounded-xl bg-gray-50 border border-gray-200 text-sm focus:bg-white focus:outline-none focus:ring-2 focus:ring-shopee-500">
+                            </div>
+                            <div>
+                                <label for="orderNotesInput" class="block text-xs font-bold uppercase tracking-wider text-gray-700 mb-1.5">
+                                    Order Notes <span class="text-gray-400 font-normal">(Optional)</span>
+                                </label>
+                                <input type="text" id="orderNotesInput" placeholder="e.g., Pickup location / time"
+                                    class="w-full px-3.5 py-2.5 rounded-xl bg-gray-50 border border-gray-200 text-sm focus:bg-white focus:outline-none focus:ring-2 focus:ring-shopee-500">
+                            </div>
+                        </div>
+
+                        <!-- Checkout Submit Button -->
+                        <div class="pt-2">
+                            <button type="submit" class="w-full py-4 rounded-xl bg-shopee-500 hover:bg-shopee-600 active:scale-[0.99] text-white font-extrabold text-base shadow-lg shadow-shopee-500/25 transition-all">
+                                Checkout &rarr;
+                            </button>
+                        </div>
+                    </form>
+                </div>
+
+                <!-- Right Column: Live Order Preview -->
+                <div class="lg:col-span-5 space-y-4">
+                    <div class="bg-white rounded-2xl border border-gray-200 shadow-sm p-6 space-y-4">
+                        <div class="flex items-center justify-between border-b border-gray-100 pb-3">
+                            <h2 class="font-extrabold text-base text-gray-900">Live Order Summary</h2>
+                            <span class="text-xs font-bold px-2.5 py-1 rounded-full bg-shopee-50 text-shopee-600">O-Bun</span>
+                        </div>
+
+                        <div class="space-y-3 text-sm">
+                            <div class="flex justify-between">
+                                <span class="text-gray-500">Order Type</span>
+                                <span id="previewType" class="font-bold text-gray-800">Single</span>
+                            </div>
+                            <div class="flex justify-between">
+                                <span class="text-gray-500">Selected Flavour(s)</span>
+                                <span id="previewFlavour" class="font-bold text-shopee-600 text-right max-w-[60%]">Chocolate</span>
+                            </div>
+                            <div class="flex justify-between">
+                                <span class="text-gray-500">Quantity</span>
+                                <span id="previewQty" class="font-bold text-gray-900">1 O-Bun</span>
+                            </div>
+                            <div id="previewSavingsRow" class="hidden flex justify-between text-emerald-600 font-bold">
+                                <span>Bundle Savings</span>
+                                <span id="previewSavings">- RM 1.00</span>
+                            </div>
+                        </div>
+
+                        <div class="pt-4 border-t border-dashed border-gray-200 flex items-center justify-between">
+                            <span class="font-extrabold text-gray-700">Total Amount Due</span>
+                            <span id="previewTotal" class="text-3xl font-black text-shopee-500">RM 2.00</span>
+                        </div>
+                    </div>
+
+                    <div class="bg-white rounded-2xl border border-gray-200 p-4 text-xs text-gray-600 leading-relaxed shadow-xs">
+                        Clicking <strong>Checkout</strong> generates your unique Order ID (<code class="font-mono text-shopee-600 font-bold">OBUN-XXX</code>) and redirects you to the read-only <strong>QR Checkout</strong> page.
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <!-- =====================================================================
+             VIEW 2: DEDICATED QR CHECKOUT PAGE (STRICTLY READ-ONLY)
+        ===================================================================== -->
+        <section id="view-checkout" class="hidden max-w-4xl mx-auto space-y-6 animate-fade-up">
+
+            <!-- Navigation & Read-Only Security Header -->
+            <div class="flex flex-wrap items-center justify-between gap-3 bg-white px-5 py-3.5 rounded-2xl border border-gray-200 shadow-xs">
+                <button type="button" onclick="switchView('order')" class="text-xs sm:text-sm font-bold text-gray-600 hover:text-shopee-500 transition-colors">
+                    &larr; Back to New Order
+                </button>
+                <span class="text-xs font-bold text-gray-500">
+                    Read-Only Verified Payment Page
+                </span>
+            </div>
+
+            <!-- Fallback if no order exists -->
+            <div id="checkoutEmptyState" class="hidden bg-white rounded-2xl border border-gray-200 p-10 text-center space-y-4 shadow-sm">
+                <h2 class="text-lg font-extrabold text-gray-900">No Active Order Selected</h2>
+                <p class="text-xs text-gray-500 max-w-md mx-auto">Please create an O-Bun order first to proceed to QR payment.</p>
+                <button type="button" onclick="switchView('order')" class="px-5 py-2.5 rounded-xl bg-shopee-500 hover:bg-shopee-600 text-white text-xs font-bold shadow">
+                    Create New Order
+                </button>
+            </div>
+
+            <!-- Active Read-Only Checkout Wrapper -->
+            <div id="checkoutActiveWrapper" class="space-y-6">
+
+                <!-- 1. Read-Only Order Summary Card -->
+                <div class="bg-white rounded-2xl border-2 border-shopee-500 shadow-md overflow-hidden">
+                    <div class="bg-gradient-to-r from-shopee-600 to-shopee-500 text-white px-6 py-4 flex flex-wrap items-center justify-between gap-3">
+                        <div class="flex items-center gap-3">
+                            <div class="w-10 h-10 rounded-xl bg-white text-shopee-600 font-black text-sm flex items-center justify-center shadow-xs shrink-0">
+                                O-Bun
+                            </div>
+                            <div>
+                                <span class="block text-[10px] font-bold uppercase tracking-widest text-orange-100">Official Order Summary (Read-Only)</span>
+                                <h2 id="coHeaderOrderId" class="font-mono text-lg sm:text-xl font-black tracking-tight select-all">OBUN-001</h2>
+                            </div>
+                        </div>
+
+                        <span id="coStatusBadge" class="px-3 py-1 rounded-full text-xs font-extrabold bg-amber-300 text-amber-950">
+                            Pending Payment
+                        </span>
+                    </div>
+
+                    <div class="p-5 sm:p-6 grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-4 bg-shopee-50/30">
+                        <div>
+                            <span class="block text-[10px] font-bold uppercase tracking-wider text-gray-400">Order ID</span>
+                            <span id="coGridOrderId" class="font-mono font-extrabold text-sm text-gray-900">-</span>
+                        </div>
+                        <div>
+                            <span class="block text-[10px] font-bold uppercase tracking-wider text-gray-400">Customer Name</span>
+                            <span id="coCustomerName" class="font-extrabold text-sm text-gray-900">-</span>
+                        </div>
+                        <div class="col-span-2 sm:col-span-1">
+                            <span class="block text-[10px] font-bold uppercase tracking-wider text-gray-400">Selected Flavour(s)</span>
+                            <span id="coFlavour" class="font-bold text-sm text-shopee-600">-</span>
+                        </div>
+                        <div>
+                            <span class="block text-[10px] font-bold uppercase tracking-wider text-gray-400">Quantity</span>
+                            <span id="coQuantity" class="font-extrabold text-sm text-gray-900">-</span>
+                        </div>
+                        <div>
+                            <span class="block text-[10px] font-bold uppercase tracking-wider text-gray-400">Order Type</span>
+                            <span id="coOrderType" class="font-bold text-sm text-gray-800">-</span>
+                        </div>
+                        <div class="col-span-2 sm:col-span-1 bg-white p-2.5 rounded-xl border border-shopee-200 text-center sm:text-right">
+                            <span class="block text-[10px] font-bold uppercase tracking-wider text-gray-400">Total Amount Due</span>
+                            <span id="coTotalDue" class="text-xl font-black text-shopee-500">RM 0.00</span>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- 2. Original Uploaded QR Display + 5-Step Payment Instructions -->
+                <div class="bg-white rounded-2xl border border-gray-200 shadow-sm overflow-hidden">
+                    <div class="bg-shopee-50 border-b border-shopee-100 px-6 py-4 flex flex-wrap items-center justify-between gap-2">
+                        <div>
+                            <h3 class="font-extrabold text-base text-gray-900">Scan Original ShopeePay / DuitNow QR</h3>
+                            <p class="text-[11px] text-gray-500">Unmodified original QR image &bull; Tap QR to enlarge full screen</p>
+                        </div>
+                        <button type="button" onclick="openFullscreenQR()" class="text-xs font-bold text-shopee-600 hover:underline">
+                            Full Screen QR
+                        </button>
+                    </div>
+
+                    <div class="p-6 sm:p-8 flex flex-col items-center text-center space-y-6">
+                        <!-- Exact Total Amount Due -->
+                        <div class="bg-shopee-50 border border-shopee-200 px-6 py-3 rounded-2xl">
+                            <span class="block text-[11px] font-bold uppercase tracking-wider text-gray-500">Total Amount Due</span>
+                            <span id="coQrAmountCallout" class="text-3xl sm:text-4xl font-black text-shopee-500">RM 0.00</span>
+                        </div>
+
+                        <!-- Direct Original QR <img> Container (NO Canvas, NO SVG, NO filters) -->
+                        <div class="w-full max-w-sm mx-auto flex flex-col items-center">
+                            <div id="checkoutQrImageWrapper" class="w-full bg-white p-3 border-2 border-shopee-500 rounded-2xl shadow-md">
+                                <img id="checkoutQrImage"
+                                     src="photo_2026-12-06_15-44-38.jpg"
+                                     alt="Official ShopeePay / DuitNow Payment QR"
+                                     onclick="openFullscreenQR()"
+                                     onerror="handleCheckoutQrError()"
+                                     class="exact-qr-img cursor-zoom-in mx-auto">
+
+                                <!-- Clean File Selector Prompt if photo_2026-12-06_15-44-38.jpg is not in same folder (e.g. Gemini Preview) -->
+                                <div id="checkoutQrMissingFallback" class="hidden p-6 bg-orange-50/70 rounded-xl text-center space-y-3">
+                                    <p class="text-sm font-extrabold text-gray-900">Load Original QR Image File</p>
+                                    <p class="text-xs text-gray-600 leading-relaxed">
+                                        Browser preview cannot read <code class="font-mono text-shopee-600 font-bold">photo_2026-12-06_15-44-38.jpg</code> from your local disk automatically. Select your original QR image file once below—it will be saved untouched in <code class="font-mono">localStorage</code>:
+                                    </p>
+                                    <input type="file" id="inlineQrFileInput" accept="image/*" onchange="handleRawQrFileSelected(event)" class="hidden">
+                                    <button type="button" onclick="document.getElementById('inlineQrFileInput').click()" class="px-4 py-2.5 rounded-xl bg-shopee-500 hover:bg-shopee-600 text-white text-xs font-extrabold shadow-sm">
+                                        Select Original QR Image (photo_2026-12-06_15-44-38.jpg)
+                                    </button>
+                                </div>
+                            </div>
+                            <button type="button" id="tapFullscreenLabel" onclick="openFullscreenQR()" class="mt-2.5 text-xs font-bold text-shopee-600 hover:underline">
+                                Tap QR image to view full screen
+                            </button>
+                        </div>
+
+                        <!-- Supported Malaysian Banking Apps & E-Wallets -->
+                        <div class="flex flex-wrap items-center justify-center gap-1.5 text-[11px] font-bold text-gray-600">
+                            <span class="px-2.5 py-1 rounded-full bg-orange-50 text-shopee-600 border border-orange-200">ShopeePay</span>
+                            <span class="px-2.5 py-1 rounded-full bg-pink-50 text-pink-600 border border-pink-200">DuitNow QR</span>
+                            <span class="px-2.5 py-1 rounded-full bg-blue-50 text-blue-700 border border-blue-200">Touch 'n Go eWallet</span>
+                            <span class="px-2.5 py-1 rounded-full bg-amber-50 text-amber-800 border border-amber-200">Maybank MAE</span>
+                            <span class="px-2.5 py-1 rounded-full bg-red-50 text-red-700 border border-red-200">CIMB OCTO</span>
+                            <span class="px-2.5 py-1 rounded-full bg-gray-100 text-gray-700 border border-gray-200">Public Bank</span>
+                            <span class="px-2.5 py-1 rounded-full bg-gray-100 text-gray-700 border border-gray-200">RHB / Hong Leong / Boost</span>
+                        </div>
+
+                        <!-- 5-Step Payment Instructions -->
+                        <div class="w-full max-w-xl bg-gray-50 border border-gray-200 rounded-2xl p-5 text-left space-y-3">
+                            <h4 class="text-xs font-extrabold uppercase tracking-wider text-gray-700">
+                                5-Step Payment Instructions
+                            </h4>
+                            <ol class="space-y-2.5 text-sm text-gray-700">
+                                <li class="flex items-start gap-3">
+                                    <span class="w-6 h-6 rounded-full bg-shopee-500 text-white text-xs font-extrabold flex items-center justify-center shrink-0 mt-0.5">1</span>
+                                    <span>Scan the displayed QR code using Maybank MAE, CIMB OCTO, Public Bank, RHB, Hong Leong, ShopeePay, Touch 'n Go eWallet, or Boost.</span>
+                                </li>
+                                <li class="flex items-start gap-3">
+                                    <span class="w-6 h-6 rounded-full bg-shopee-500 text-white text-xs font-extrabold flex items-center justify-center shrink-0 mt-0.5">2</span>
+                                    <span>Transfer the exact Total Amount Due (<strong id="coStepAmount" class="text-shopee-600">RM 0.00</strong>).</span>
+                                </li>
+                                <li class="flex items-start gap-3">
+                                    <span class="w-6 h-6 rounded-full bg-shopee-500 text-white text-xs font-extrabold flex items-center justify-center shrink-0 mt-0.5">3</span>
+                                    <span>Click the <strong>"I Have Made Payment"</strong> button below.</span>
+                                </li>
+                                <li class="flex items-start gap-3">
+                                    <span class="w-6 h-6 rounded-full bg-shopee-500 text-white text-xs font-extrabold flex items-center justify-center shrink-0 mt-0.5">4</span>
+                                    <span>Upload your payment receipt screenshot.</span>
+                                </li>
+                                <li class="flex items-start gap-3">
+                                    <span class="w-6 h-6 rounded-full bg-shopee-500 text-white text-xs font-extrabold flex items-center justify-center shrink-0 mt-0.5">5</span>
+                                    <span>Submit payment confirmation for Admin verification.</span>
+                                </li>
+                            </ol>
+                        </div>
+
+                        <!-- "I Have Made Payment" Trigger -->
+                        <div id="coMadePaymentBtnWrap" class="w-full max-w-md pt-1">
+                            <button type="button" onclick="revealPaymentConfirmationForm()" class="w-full py-4 px-6 rounded-2xl bg-emerald-600 hover:bg-emerald-700 active:scale-[0.99] text-white font-extrabold text-base shadow-lg shadow-emerald-600/25 transition-all">
+                                I Have Made Payment
+                            </button>
+                        </div>
+
+                        <!-- Status Banner After Proof Submission -->
+                        <div id="coSubmittedBanner" class="hidden w-full max-w-lg bg-emerald-50 border-2 border-emerald-500 rounded-2xl p-6 text-center space-y-3 animate-fade-up">
+                            <h4 class="text-lg font-extrabold text-emerald-900">Payment Proof Submitted!</h4>
+                            <p class="text-xs text-emerald-800 leading-relaxed">
+                                Your order status is now <strong>Payment Submitted</strong> and is queued in the Admin Dashboard for verification.
+                            </p>
+                            <div class="pt-2 flex flex-wrap justify-center gap-2">
+                                <button type="button" onclick="switchView('admin')" class="px-4 py-2.5 rounded-xl bg-shopee-500 hover:bg-shopee-600 text-white text-xs font-bold shadow">
+                                    View in Admin Dashboard &rarr;
+                                </button>
+                                <button type="button" onclick="switchView('order')" class="px-4 py-2.5 rounded-xl bg-white border border-gray-300 text-gray-700 text-xs font-bold hover:bg-gray-50">
+                                    Place Another Order
+                                </button>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- 3. Payment Confirmation Form (Revealed after "I Have Made Payment") -->
+                <div id="coProofFormSection" class="hidden bg-white rounded-2xl border-2 border-shopee-500 shadow-lg overflow-hidden animate-fade-up">
+                    <div class="bg-shopee-500 text-white px-6 py-4">
+                        <h3 class="font-extrabold text-base sm:text-lg">Payment Confirmation Form</h3>
+                        <p class="text-xs text-orange-100">Upload your payment screenshot to complete submission</p>
+                    </div>
+
+                    <form id="paymentProofForm" onsubmit="handleProofFormSubmit(event)" class="p-6 space-y-5">
+                        <!-- Read-Only Locked Fields -->
+                        <div class="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                            <div>
+                                <label class="block text-xs font-bold uppercase tracking-wider text-gray-700 mb-1.5">
+                                    Customer Name <span class="text-gray-400 font-normal">(Locked)</span>
+                                </label>
+                                <input type="text" id="proofCustName" readonly
+                                    class="w-full px-3.5 py-2.5 rounded-xl bg-gray-100 border border-gray-200 text-sm font-extrabold text-gray-800 cursor-not-allowed">
+                            </div>
+                            <div>
+                                <label class="block text-xs font-bold uppercase tracking-wider text-gray-700 mb-1.5">
+                                    Order ID <span class="text-gray-400 font-normal">(Locked)</span>
+                                </label>
+                                <input type="text" id="proofOrderId" readonly
+                                    class="w-full px-3.5 py-2.5 rounded-xl bg-gray-100 border border-gray-200 font-mono text-sm font-extrabold text-shopee-600 cursor-not-allowed">
+                            </div>
+                            <div>
+                                <label class="block text-xs font-bold uppercase tracking-wider text-gray-700 mb-1.5">
+                                    Payment Amount <span class="text-gray-400 font-normal">(Locked)</span>
+                                </label>
+                                <input type="text" id="proofAmount" readonly
+                                    class="w-full px-3.5 py-2.5 rounded-xl bg-gray-100 border border-gray-200 text-sm font-extrabold text-gray-900 cursor-not-allowed">
+                            </div>
+                        </div>
+
+                        <!-- Required Payment Screenshot Upload -->
+                        <div>
+                            <label for="proofScreenshotInput" class="block text-xs font-bold uppercase tracking-wider text-gray-700 mb-1.5">
+                                Payment Screenshot <span class="text-shopee-500">*</span>
+                            </label>
+                            <div class="border-2 border-dashed border-gray-300 hover:border-shopee-500 rounded-2xl p-5 text-center bg-gray-50/70 transition-colors">
+                                <input type="file" id="proofScreenshotInput" accept="image/*" required onchange="handleProofScreenshotSelected(event)" class="hidden">
+
+                                <div id="proofUploadPrompt" class="space-y-2.5">
+                                    <p class="text-sm font-bold text-gray-800">Upload your banking / e-wallet payment receipt</p>
+                                    <p class="text-xs text-gray-400">Accepts PNG, JPG, JPEG, WEBP</p>
+                                    <button type="button" onclick="document.getElementById('proofScreenshotInput').click()" class="px-4 py-2 rounded-xl bg-shopee-500 hover:bg-shopee-600 text-white text-xs font-bold shadow-xs">
+                                        Choose Screenshot File
+                                    </button>
+                                </div>
+
+                                <div id="proofUploadPreviewWrap" class="hidden space-y-3">
+                                    <img id="proofUploadPreviewImg" src="" alt="Payment Screenshot Preview" class="max-h-64 mx-auto rounded-xl border border-gray-200 shadow-sm object-contain bg-white">
+                                    <div>
+                                        <button type="button" onclick="document.getElementById('proofScreenshotInput').click()" class="text-xs font-bold text-shopee-600 hover:underline">
+                                            Replace Screenshot
+                                        </button>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- Optional Payment Notes -->
+                        <div>
+                            <label for="proofNotesInput" class="block text-xs font-bold uppercase tracking-wider text-gray-700 mb-1.5">
+                                Payment Notes <span class="text-gray-400 font-normal">(Optional)</span>
+                            </label>
+                            <input type="text" id="proofNotesInput" placeholder="e.g., Paid via ShopeePay / Maybank MAE / TNG eWallet"
+                                class="w-full px-4 py-2.5 rounded-xl bg-gray-50 border border-gray-200 text-sm focus:bg-white focus:outline-none focus:ring-2 focus:ring-shopee-500">
+                        </div>
+
+                        <button type="submit" class="w-full py-4 rounded-xl bg-shopee-500 hover:bg-shopee-600 text-white font-extrabold text-base shadow-lg shadow-shopee-500/25 transition-all">
+                            Submit Payment Confirmation
+                        </button>
+                    </form>
+                </div>
+
+            </div>
+        </section>
+
+        <!-- =====================================================================
+             VIEW 3: ADMIN DASHBOARD
+        ===================================================================== -->
+        <section id="view-admin" class="hidden space-y-6 animate-fade-up">
+
+            <!-- 6 KPI Summary Cards -->
+            <div class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3.5">
+                <div class="bg-white p-4 rounded-2xl border border-gray-200 shadow-xs">
+                    <span class="text-xs font-bold text-gray-500 block">Total Orders</span>
+                    <p id="kpiTotalOrders" class="text-2xl font-black text-gray-900 mt-1.5">0</p>
+                    <span class="text-[11px] text-gray-400">All recorded</span>
+                </div>
+
+                <div class="bg-white p-4 rounded-2xl border border-gray-200 shadow-xs">
+                    <span class="text-xs font-bold text-gray-600 block">Pending Payments</span>
+                    <p id="kpiPendingPayments" class="text-2xl font-black text-gray-800 mt-1.5">0</p>
+                    <span class="text-[11px] text-gray-400">Unpaid orders</span>
+                </div>
+
+                <div class="bg-white p-4 rounded-2xl border border-amber-300 shadow-xs">
+                    <span class="text-xs font-bold text-amber-700 block">Payment Submitted</span>
+                    <p id="kpiSubmittedPayments" class="text-2xl font-black text-amber-600 mt-1.5">0</p>
+                    <span class="text-[11px] text-amber-700/80">Awaiting verification</span>
+                </div>
+
+                <div class="bg-white p-4 rounded-2xl border border-emerald-200 shadow-xs">
+                    <span class="text-xs font-bold text-emerald-700 block">Completed Payments</span>
+                    <p id="kpiCompletedPayments" class="text-2xl font-black text-emerald-600 mt-1.5">0</p>
+                    <span class="text-[11px] text-emerald-700/80">Received &amp; Completed</span>
+                </div>
+
+                <div class="bg-white p-4 rounded-2xl border border-gray-200 shadow-xs">
+                    <span class="text-xs font-bold text-gray-500 block">Total Sales Today</span>
+                    <p id="kpiSalesToday" class="text-2xl font-black text-shopee-500 mt-1.5">RM 0.00</p>
+                    <span class="text-[11px] text-gray-400">Verified today</span>
+                </div>
+
+                <div class="bg-gradient-to-br from-shopee-500 to-orange-500 text-white p-4 rounded-2xl shadow-sm">
+                    <span class="text-xs font-bold text-orange-100 block">Sales This Month</span>
+                    <p id="kpiSalesMonth" class="text-2xl font-black mt-1.5">RM 0.00</p>
+                    <span class="text-[11px] text-orange-100">Verified monthly</span>
+                </div>
+            </div>
+
+            <!-- Admin Settings: Upload Original Payment QR (Stored Untouched in Local Storage) -->
+            <div class="bg-white rounded-2xl border border-gray-200 shadow-xs overflow-hidden">
+                <div class="bg-shopee-50 border-b border-shopee-100 px-5 py-3.5 flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                        <h2 class="font-extrabold text-sm sm:text-base text-gray-900">Admin Settings &mdash; Original Payment QR</h2>
+                        <p class="text-[11px] text-gray-500">Upload your exact ShopeePay / DuitNow QR image (saved untouched in Local Storage)</p>
+                    </div>
+                    <span id="adminQrBadge" class="px-3 py-1 rounded-full text-xs font-extrabold bg-gray-100 text-gray-700">
+                        Source: photo_2026-12-06_15-44-38.jpg
+                    </span>
+                </div>
+
+                <div class="p-5 flex flex-col sm:flex-row items-center gap-6">
+                    <!-- Active QR Thumbnail -->
+                    <div class="w-32 min-h-[140px] border-2 border-shopee-500 bg-white p-1.5 flex items-center justify-center shrink-0">
+                        <img id="adminQrThumbnail"
+                             src="photo_2026-12-06_15-44-38.jpg"
+                             alt="Active Payment QR"
+                             onclick="openFullscreenQR()"
+                             onerror="handleAdminThumbnailError()"
+                             class="exact-qr-img cursor-zoom-in">
+                        <span id="adminQrThumbMissing" class="hidden text-[11px] text-center text-gray-400 font-semibold px-2">
+                            Click "Upload Payment QR" to load image
+                        </span>
+                    </div>
+
+                    <div class="flex-grow space-y-3 text-center sm:text-left">
+                        <p id="adminQrStatusText" class="text-xs text-gray-600 leading-relaxed">
+                            Displays <code class="font-mono text-shopee-600 font-bold">photo_2026-12-06_15-44-38.jpg</code> directly, or your uploaded raw QR image saved in <code class="font-mono">localStorage</code> without resizing, canvas redrawing, or compression.
+                        </p>
+
+                        <div class="flex flex-wrap items-center justify-center sm:justify-start gap-2.5">
+                            <input type="file" id="adminQrFileInput" accept="image/*" onchange="handleRawQrFileSelected(event)" class="hidden">
+
+                            <button type="button" onclick="document.getElementById('adminQrFileInput').click()"
+                                class="px-4 py-2.5 rounded-xl bg-shopee-500 hover:bg-shopee-600 text-white text-xs font-extrabold shadow-sm transition-colors">
+                                Upload Payment QR
+                            </button>
+
+                            <button type="button" id="adminResetQrBtn" onclick="resetSavedQrToDefault()"
+                                class="hidden px-3.5 py-2.5 rounded-xl border border-gray-300 hover:bg-gray-50 text-gray-700 text-xs font-bold transition-colors">
+                                Reset to Default (photo_2026-12-06_15-44-38.jpg)
+                            </button>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Search & Status Filter Tabs -->
+            <div class="bg-white p-4 rounded-2xl border border-gray-200 shadow-xs flex flex-col xl:flex-row xl:items-center justify-between gap-3">
+                <div class="w-full xl:w-80">
+                    <input type="text" id="adminSearchInput" oninput="renderAdminOrdersTable()" placeholder="Search Order ID, Customer, or Flavour..."
+                        class="w-full px-4 py-2 rounded-xl bg-gray-50 border border-gray-200 text-sm focus:bg-white focus:outline-none focus:ring-2 focus:ring-shopee-500">
+                </div>
+
+                <div class="flex flex-wrap items-center gap-1.5">
+                    <button type="button" onclick="setStatusFilter('ALL')" id="tab-ALL" class="filter-tab px-3 py-1.5 rounded-xl text-xs font-bold bg-shopee-500 text-white">All</button>
+                    <button type="button" onclick="setStatusFilter('Pending Payment')" id="tab-Pending Payment" class="filter-tab px-3 py-1.5 rounded-xl text-xs font-bold bg-gray-100 text-gray-600 hover:bg-gray-200">Pending Payment</button>
+                    <button type="button" onclick="setStatusFilter('Payment Submitted')" id="tab-Payment Submitted" class="filter-tab px-3 py-1.5 rounded-xl text-xs font-bold bg-gray-100 text-gray-600 hover:bg-gray-200">Payment Submitted</button>
+                    <button type="button" onclick="setStatusFilter('Payment Received')" id="tab-Payment Received" class="filter-tab px-3 py-1.5 rounded-xl text-xs font-bold bg-gray-100 text-gray-600 hover:bg-gray-200">Payment Received</button>
+                    <button type="button" onclick="setStatusFilter('Completed')" id="tab-Completed" class="filter-tab px-3 py-1.5 rounded-xl text-xs font-bold bg-gray-100 text-gray-600 hover:bg-gray-200">Completed</button>
+                    <button type="button" onclick="setStatusFilter('Payment Rejected')" id="tab-Payment Rejected" class="filter-tab px-3 py-1.5 rounded-xl text-xs font-bold bg-gray-100 text-gray-600 hover:bg-gray-200">Payment Rejected</button>
+                </div>
+            </div>
+
+            <!-- Orders Table -->
+            <div class="bg-white rounded-2xl border border-gray-200 shadow-xs overflow-hidden">
+                <div class="px-5 py-4 border-b border-gray-100 flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                        <h2 class="font-extrabold text-base text-gray-900">Customer Orders &amp; Payment Verification</h2>
+                        <p class="text-xs text-gray-500">Inspect payment proofs, confirm payments, mark orders completed, or delete records</p>
+                    </div>
+                    <button type="button" onclick="switchView('order')" class="px-3.5 py-2 rounded-xl bg-shopee-500 hover:bg-shopee-600 text-white text-xs font-bold shadow-xs">
+                        + New Order
+                    </button>
+                </div>
+
+                <div class="overflow-x-auto">
+                    <table class="w-full text-left border-collapse">
+                        <thead>
+                            <tr class="bg-gray-50 border-b border-gray-200 text-[11px] font-extrabold uppercase tracking-wider text-gray-500">
+                                <th class="py-3.5 px-4">Order ID</th>
+                                <th class="py-3.5 px-4">Customer Name</th>
+                                <th class="py-3.5 px-4">Flavour(s)</th>
+                                <th class="py-3.5 px-4">Quantity</th>
+                                <th class="py-3.5 px-4">Order Type</th>
+                                <th class="py-3.5 px-4">Amount</th>
+                                <th class="py-3.5 px-4">Payment Status</th>
+                                <th class="py-3.5 px-4">Date</th>
+                                <th class="py-3.5 px-4 text-right">Actions</th>
+                            </tr>
+                        </thead>
+                        <tbody id="adminOrdersBody" class="divide-y divide-gray-100 text-sm"></tbody>
+                    </table>
+                </div>
+            </div>
+        </section>
+
+    </main>
+
+    <!-- ==================== FULL-SCREEN QR LIGHTBOX MODAL ==================== -->
+    <div id="fullscreenQrModal" onclick="closeFullscreenQR()" class="fixed inset-0 bg-black/90 z-50 hidden flex-col items-center justify-center p-4">
+        <div onclick="event.stopPropagation()" class="bg-white rounded-2xl p-4 sm:p-5 max-w-lg w-full flex flex-col items-center text-center space-y-3 shadow-2xl">
+            <div class="w-full flex items-center justify-between border-b border-gray-100 pb-2.5">
+                <span class="font-extrabold text-sm text-gray-900">O-Bun Payment QR (Original Unmodified Image)</span>
+                <button type="button" onclick="closeFullscreenQR()" class="px-2.5 py-1 rounded-lg bg-gray-100 hover:bg-gray-200 text-xs font-bold text-gray-700">
+                    Close
+                </button>
+            </div>
+            <div class="bg-white flex items-center justify-center">
+                <img id="fullscreenQrImage" src="photo_2026-12-06_15-44-38.jpg" alt="Full Screen Payment QR" class="exact-qr-fullscreen">
+            </div>
+            <p id="fullscreenAmountCaption" class="text-sm font-extrabold text-shopee-600"></p>
+        </div>
+    </div>
+
+    <!-- ==================== ADMIN VERIFICATION MODAL ==================== -->
+    <div id="verifyProofModal" class="fixed inset-0 bg-black/60 z-50 hidden items-center justify-center p-4">
+        <div class="bg-white rounded-2xl max-w-2xl w-full overflow-hidden shadow-2xl border border-gray-200 flex flex-col max-h-[90vh]">
+            <div class="bg-shopee-500 text-white px-6 py-4 flex items-center justify-between shrink-0">
+                <div>
+                    <span class="text-[10px] font-bold uppercase tracking-widest text-orange-100">Order &amp; Payment Verification</span>
+                    <h3 id="verifyModalHeader" class="font-mono text-lg font-black">OBUN-001</h3>
+                </div>
+                <button type="button" onclick="closeVerifyModal()" class="px-3 py-1 rounded-lg bg-white/15 hover:bg-white/25 text-xs font-bold text-white">
+                    Close
+                </button>
+            </div>
+
+            <div class="p-6 overflow-y-auto space-y-5">
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-4 bg-gray-50 p-4 rounded-2xl border border-gray-200 text-xs">
+                    <div class="space-y-1.5">
+                        <p class="text-[11px] font-extrabold uppercase text-gray-400">Customer Details</p>
+                        <p><span class="text-gray-500">Name:</span> <strong id="verifyCustName" class="text-gray-900">-</strong></p>
+                        <p><span class="text-gray-500">Phone:</span> <strong id="verifyCustPhone" class="text-gray-900">-</strong></p>
+                        <p><span class="text-gray-500">Order Notes:</span> <span id="verifyOrderNotes" class="text-gray-700">-</span></p>
+                    </div>
+                    <div class="space-y-1.5">
+                        <p class="text-[11px] font-extrabold uppercase text-gray-400">Order Details</p>
+                        <p><span class="text-gray-500">Items:</span> <strong id="verifyOrderItems" class="text-shopee-600">-</strong></p>
+                        <p><span class="text-gray-500">Total Amount:</span> <strong id="verifyOrderAmount" class="text-gray-900 text-sm">RM 0.00</strong></p>
+                        <p><span class="text-gray-500">Payment Notes:</span> <span id="verifyPaymentNotes" class="text-gray-700">-</span></p>
+                    </div>
+                </div>
+
+                <div class="space-y-2">
+                    <span class="block text-xs font-extrabold uppercase tracking-wider text-gray-700">Customer Payment Screenshot</span>
+                    <div class="bg-gray-100 border border-gray-200 rounded-2xl p-3 flex items-center justify-center min-h-[220px]">
+                        <img id="verifyScreenshotImg" src="" alt="Uploaded Customer Receipt" class="max-h-80 rounded-xl shadow object-contain bg-white">
+                        <p id="verifyNoScreenshotMsg" class="hidden text-xs font-semibold text-gray-500 py-8">No payment screenshot uploaded yet for this order.</p>
+                    </div>
+                </div>
+            </div>
+
+            <div class="px-6 py-4 bg-gray-50 border-t border-gray-200 flex flex-wrap items-center justify-between gap-2 shrink-0">
+                <button type="button" id="verifyDeleteBtn" class="px-3.5 py-2.5 rounded-xl bg-gray-200 hover:bg-red-600 text-gray-700 hover:text-white text-xs font-bold transition-colors">
+                    Delete Order
+                </button>
+                <div class="flex flex-wrap items-center gap-2">
+                    <button type="button" id="verifyRejectBtn" class="px-4 py-2.5 rounded-xl bg-red-600 hover:bg-red-700 text-white text-xs font-extrabold shadow-xs transition-colors">
+                        Reject Payment
+                    </button>
+                    <button type="button" id="verifyConfirmBtn" class="px-4 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-extrabold shadow-xs transition-colors">
+                        Confirm Payment
+                    </button>
+                    <button type="button" id="verifyCompleteBtn" class="px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-extrabold shadow-xs transition-colors">
+                        Mark Completed
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- ==================== CONFIRMATION DIALOG ==================== -->
+    <div id="confirmDialog" class="fixed inset-0 bg-black/50 z-50 hidden items-center justify-center p-4">
+        <div class="bg-white rounded-2xl max-w-sm w-full p-6 shadow-xl border border-gray-200 space-y-4">
+            <div>
+                <h3 id="confirmDialogTitle" class="font-extrabold text-base text-gray-900">Confirm Action</h3>
+                <p id="confirmDialogMsg" class="text-xs text-gray-500 mt-1">Are you sure?</p>
+            </div>
+            <div class="flex justify-end gap-2 pt-2">
+                <button type="button" onclick="closeConfirmDialog()" class="px-4 py-2 rounded-xl border border-gray-200 text-xs font-bold text-gray-600 hover:bg-gray-50">Cancel</button>
+                <button type="button" id="confirmDialogYesBtn" class="px-4 py-2 rounded-xl bg-red-600 hover:bg-red-700 text-white text-xs font-bold">Confirm</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- ==================== FOOTER ==================== -->
+    <footer class="bg-white border-t border-gray-200 py-4 mt-10">
+        <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 flex flex-col sm:flex-row items-center justify-between gap-2 text-xs text-gray-400">
+            <span><strong class="text-shopee-500">O-Bun</strong> &bull; Malaysian Student Business Order &amp; QR Payment Tracking System</span>
+            <div class="flex items-center gap-4">
+                <span>Single: RM 2.00 &bull; Any 3 Bundle: RM 5.00</span>
+                <button type="button" onclick="confirmResetSampleOrders()" class="md:hidden text-shopee-500 font-bold underline">Reset Demo</button>
+            </div>
+        </div>
+    </footer>
+
+    <!-- ==================== VANILLA JAVASCRIPT ==================== -->
+    <script>
+        // =========================================================================
+        // 1. CONFIGURATION & LOCAL STORAGE KEYS
+        // =========================================================================
+        const DEFAULT_QR_FILENAME = "photo_2026-12-06_15-44-38.jpg";
+        const QR_DATAURL_STORAGE_KEY = "obun_exact_qr_dataurl";
+        const QR_META_STORAGE_KEY = "obun_exact_qr_meta";
+        const ORDERS_STORAGE_KEY = "obun_orders_ledger_v1";
+
+        let orders = [];
+        let activeOrderId = null;
+        let pendingProofDataUrl = null;
+        let isMixMode = false;
+        let currentStatusFilter = "ALL";
+
+        // =========================================================================
+        // 2. EXACT QR IMAGE HANDLING (ZERO MODIFICATION, ZERO CANVAS/SVG)
+        // =========================================================================
+        function getActiveQrSrc() {
+            const savedDataUrl = localStorage.getItem(QR_DATAURL_STORAGE_KEY);
+            return savedDataUrl ? savedDataUrl : DEFAULT_QR_FILENAME;
+        }
+
+        function syncQrImages() {
+            const src = getActiveQrSrc();
+            const isCustomSaved = Boolean(localStorage.getItem(QR_DATAURL_STORAGE_KEY));
+            const savedMeta = localStorage.getItem(QR_META_STORAGE_KEY) || "";
+
+            // Checkout QR Image
+            const checkoutImg = document.getElementById("checkoutQrImage");
+            const fallbackBox = document.getElementById("checkoutQrMissingFallback");
+            const tapLabel = document.getElementById("tapFullscreenLabel");
+            if (checkoutImg) {
+                checkoutImg.classList.remove("hidden");
+                if (fallbackBox) fallbackBox.classList.add("hidden");
+                if (tapLabel) tapLabel.classList.remove("hidden");
+                checkoutImg.src = src;
+            }
+
+            // Fullscreen QR Image
+            const fullscreenImg = document.getElementById("fullscreenQrImage");
+            if (fullscreenImg) {
+                fullscreenImg.src = src;
+            }
+
+            // Admin Settings Thumbnail
+            const adminThumb = document.getElementById("adminQrThumbnail");
+            const adminThumbMissing = document.getElementById("adminQrThumbMissing");
+            if (adminThumb) {
+                adminThumb.classList.remove("hidden");
+                if (adminThumbMissing) adminThumbMissing.classList.add("hidden");
+                adminThumb.src = src;
+            }
+
+            // Update Admin Settings Status Labels
+            const badge = document.getElementById("adminQrBadge");
+            const statusText = document.getElementById("adminQrStatusText");
+            const resetBtn = document.getElementById("adminResetQrBtn");
+
+            if (isCustomSaved) {
+                if (badge) {
+                    badge.textContent = "Source: Saved Original QR (Local Storage)";
+                    badge.className = "px-3 py-1 rounded-full text-xs font-extrabold bg-emerald-100 text-emerald-800";
+                }
+                if (statusText) {
+                    statusText.innerHTML = `Displaying your exact uploaded QR file${savedMeta ? ` (<strong>${savedMeta}</strong>)` : ""} stored untouched in <code class="font-mono">localStorage</code>.`;
+                }
+                if (resetBtn) resetBtn.classList.remove("hidden");
+            } else {
+                if (badge) {
+                    badge.textContent = `Source: ${DEFAULT_QR_FILENAME}`;
+                    badge.className = "px-3 py-1 rounded-full text-xs font-extrabold bg-gray-100 text-gray-700";
+                }
+                if (statusText) {
+                    statusText.innerHTML = `Displays <code class="font-mono text-shopee-600 font-bold">${DEFAULT_QR_FILENAME}</code> directly, or your uploaded raw QR image saved in <code class="font-mono">localStorage</code> without resizing, canvas redrawing, or compression.`;
+                }
+                if (resetBtn) resetBtn.classList.add("hidden");
+            }
+        }
+
+        function handleCheckoutQrError() {
+            const checkoutImg = document.getElementById("checkoutQrImage");
+            const fallbackBox = document.getElementById("checkoutQrMissingFallback");
+            const tapLabel = document.getElementById("tapFullscreenLabel");
+            if (checkoutImg) checkoutImg.classList.add("hidden");
+            if (tapLabel) tapLabel.classList.add("hidden");
+            if (fallbackBox) fallbackBox.classList.remove("hidden");
+        }
+
+        function handleAdminThumbnailError() {
+            const adminThumb = document.getElementById("adminQrThumbnail");
+            const adminThumbMissing = document.getElementById("adminQrThumbMissing");
+            if (adminThumb) adminThumb.classList.add("hidden");
+            if (adminThumbMissing) adminThumbMissing.classList.remove("hidden");
+        }
+
+        // Reads the raw uploaded file directly via FileReader.readAsDataURL without touching a single pixel
+        function handleRawQrFileSelected(event) {
+            const file = event.target.files[0];
+            if (!file) return;
+
+            if (!file.type.startsWith("image/")) {
+                showToast("Please select a valid image file.", "error");
+                return;
+            }
+
+            const reader = new FileReader();
+            reader.onload = function(e) {
+                const untouchedDataUrl = e.target.result;
+                try {
+                    localStorage.setItem(QR_DATAURL_STORAGE_KEY, untouchedDataUrl);
+                    localStorage.setItem(QR_META_STORAGE_KEY, `${file.name} (${Math.round(file.size / 1024)} KB)`);
+                    syncQrImages();
+                    showToast("Original QR image saved untouched to Local Storage!", "success");
+                } catch (err) {
+                    showToast("Image exceeds browser Local Storage quota (~5MB). Please use the original compressed JPG.", "error");
+                }
+            };
+            reader.readAsDataURL(file);
+        }
+
+        function resetSavedQrToDefault() {
+            localStorage.removeItem(QR_DATAURL_STORAGE_KEY);
+            localStorage.removeItem(QR_META_STORAGE_KEY);
+            const adminInput = document.getElementById("adminQrFileInput");
+            const inlineInput = document.getElementById("inlineQrFileInput");
+            if (adminInput) adminInput.value = "";
+            if (inlineInput) inlineInput.value = "";
+            syncQrImages();
+            showToast(`Reset QR source to ${DEFAULT_QR_FILENAME}`, "info");
+        }
+
+        // =========================================================================
+        // 3. SAMPLE DATA & STORAGE INITIALIZATION
+        // =========================================================================
+        function buildSampleOrders() {
+            const now = new Date();
+            const yesterday = new Date(now.getTime() - 24 * 60 * 60 * 1000).toISOString();
+
+            return [
+                {
+                    id: "OBUN-001",
+                    customerName: "Aina Batrisyia",
+                    phone: "013-7829104",
+                    notes: "Kolej Tun Razak, 5:00 PM",
+                    orderType: "Bundle",
+                    flavour: "Chocolate (1), Strawberry (1), Blueberry (1)",
+                    quantity: 3,
+                    amount: 5.00,
+                    status: "Completed",
+                    createdAt: yesterday,
+                    paymentNotes: "",
+                    screenshot: null
+                },
+                {
+                    id: "OBUN-002",
+                    customerName: "Daniel Tan",
+                    phone: "016-4491820",
+                    notes: "Faculty Cafe Pickup",
+                    orderType: "Single",
+                    flavour: "Chocolate",
+                    quantity: 2,
+                    amount: 4.00,
+                    status: "Payment Received",
+                    createdAt: now.toISOString(),
+                    paymentNotes: "",
+                    screenshot: null
+                },
+                {
+                    id: "OBUN-003",
+                    customerName: "Siti Khadijah",
+                    phone: "019-2218493",
+                    notes: "",
+                    orderType: "Bundle",
+                    flavour: "Strawberry",
+                    quantity: 3,
+                    amount: 5.00,
+                    status: "Pending Payment",
+                    createdAt: now.toISOString(),
+                    paymentNotes: "",
+                    screenshot: null
+                }
+            ];
+        }
+
+        function initApp() {
+            syncQrImages();
+
+            const rawOrders = localStorage.getItem(ORDERS_STORAGE_KEY);
+            if (rawOrders) {
+                try {
+                    orders = JSON.parse(rawOrders);
+                } catch (e) {
+                    orders = buildSampleOrders();
+                    persistOrders();
+                }
+            } else {
+                orders = buildSampleOrders();
+                persistOrders();
+            }
+
+            recalculateTotals();
+            updateAdminKpis();
+            renderAdminOrdersTable();
+        }
+
+        function persistOrders() {
+            localStorage.setItem(ORDERS_STORAGE_KEY, JSON.stringify(orders));
+            updateAdminKpis();
+        }
+
+        function getNextOrderId() {
+            let maxId = 0;
+            orders.forEach(o => {
+                const match = String(o.id).match(/OBUN-(\d+)/i);
+                if (match) {
+                    const n = parseInt(match[1], 10);
+                    if (n > maxId) maxId = n;
+                }
+            });
+            return "OBUN-" + String(maxId + 1).padStart(3, "0");
+        }
+
+        // =========================================================================
+        // 4. VIEW SWITCHING & TOASTS
+        // =========================================================================
+        function switchView(viewName) {
+            ["order", "checkout", "admin"].forEach(v => {
+                document.getElementById(`view-${v}`).classList.add("hidden");
+                const btn = document.getElementById(`nav-${v}`);
+                if (btn) {
+                    btn.className = "px-3 py-1.5 rounded-lg text-xs sm:text-sm font-bold text-white hover:bg-white/10 transition-all flex items-center gap-1.5";
+                }
+            });
+
+            document.getElementById(`view-${viewName}`).classList.remove("hidden");
+            const activeBtn = document.getElementById(`nav-${viewName}`);
+            if (activeBtn) {
+                activeBtn.className = "px-3 py-1.5 rounded-lg text-xs sm:text-sm font-bold bg-white text-shopee-600 shadow-xs transition-all flex items-center gap-1.5";
+            }
+
+            if (viewName === "checkout") {
+                renderCheckoutPage();
+            } else if (viewName === "admin") {
+                syncQrImages();
+                updateAdminKpis();
+                renderAdminOrdersTable();
+            }
+
+            window.scrollTo({ top: 0, behavior: "smooth" });
+        }
+
+        function showToast(message, type = "success") {
+            const container = document.getElementById("toastContainer");
+            const el = document.createElement("div");
+            const bgMap = {
+                success: "bg-emerald-600 text-white",
+                info: "bg-gray-900 text-white",
+                warning: "bg-amber-500 text-white",
+                error: "bg-red-600 text-white"
+            };
+            el.className = `pointer-events-auto px-4 py-3 rounded-xl shadow-lg text-xs font-bold animate-fade-up ${bgMap[type] || bgMap.info}`;
+            el.textContent = message;
+            container.appendChild(el);
+
+            setTimeout(() => {
+                el.style.opacity = "0";
+                el.style.transition = "opacity 0.25s ease";
+                setTimeout(() => el.remove(), 250);
+            }, 3000);
+        }
+
+        // =========================================================================
+        // 5. NEW ORDER FORM & PRICING LOGIC (SINGLE RM2 vs BUNDLE 3 FOR RM5)
+        // =========================================================================
+        function getOrderType() {
+            return document.querySelector('input[name="orderType"]:checked').value;
+        }
+
+        function onOrderTypeChanged() {
+            const type = getOrderType();
+            const qtyInput = document.getElementById("qtyInput");
+            const qtyLabel = document.getElementById("qtyLabel");
+            const helper = document.getElementById("qtyHelperText");
+
+            qtyInput.value = 1;
+
+            if (type === "Single") {
+                qtyLabel.innerHTML = 'Quantity (Pieces) <span class="text-shopee-500">*</span>';
+                helper.textContent = "piece(s) × RM 2.00";
+            } else {
+                qtyLabel.innerHTML = 'Number of Bundles (3 pcs / bundle) <span class="text-shopee-500">*</span>';
+                helper.textContent = "bundle(s) × RM 5.00";
+            }
+
+            if (isMixMode) {
+                resetMixInputs();
+            }
+            recalculateTotals();
+        }
+
+        function convertToBundle() {
+            const currentPieces = Math.max(3, parseInt(document.getElementById("qtyInput").value, 10) || 3);
+            const bundles = Math.max(1, Math.floor(currentPieces / 3));
+            document.querySelector('input[name="orderType"][value="Bundle"]').checked = true;
+            onOrderTypeChanged();
+            document.getElementById("qtyInput").value = bundles;
+            if (isMixMode) resetMixInputs();
+            recalculateTotals();
+            showToast(`Switched to ${bundles} Bundle (${bundles * 3} O-Buns = RM ${(bundles * 5).toFixed(2)})`, "info");
+        }
+
+        function toggleMixFlavours() {
+            isMixMode = !isMixMode;
+            const singleBox = document.getElementById("singleFlavourBox");
+            const mixBox = document.getElementById("mixFlavourBox");
+            const btn = document.getElementById("toggleMixBtn");
+
+            if (isMixMode) {
+                singleBox.classList.add("hidden");
+                mixBox.classList.remove("hidden");
+                btn.textContent = "Choose 1 Flavour for All";
+                resetMixInputs();
+            } else {
+                singleBox.classList.remove("hidden");
+                mixBox.classList.add("hidden");
+                btn.textContent = "Mix Flavours Across Pieces";
+            }
+            recalculateTotals();
+        }
+
+        function resetMixInputs() {
+            const { totalPieces } = getCalculatedNumbers();
+            const base = Math.floor(totalPieces / 3);
+            const rem = totalPieces % 3;
+            document.getElementById("mixChoc").value = base + (rem > 0 ? 1 : 0);
+            document.getElementById("mixStraw").value = base + (rem > 1 ? 1 : 0);
+            document.getElementById("mixBlue").value = base;
+            validateMixCounts();
+        }
+
+        function validateMixCounts() {
+            const { totalPieces } = getCalculatedNumbers();
+            const c = Math.max(0, parseInt(document.getElementById("mixChoc").value, 10) || 0);
+            const s = Math.max(0, parseInt(document.getElementById("mixStraw").value, 10) || 0);
+            const b = Math.max(0, parseInt(document.getElementById("mixBlue").value, 10) || 0);
+            const sum = c + s + b;
+
+            document.getElementById("mixTargetPieces").textContent = totalPieces;
+            const badge = document.getElementById("mixStatusBadge");
+
+            if (sum === totalPieces) {
+                badge.className = "font-extrabold text-emerald-600";
+                badge.textContent = `${sum}/${totalPieces} Matched`;
+                recalculateTotals();
+                return true;
+            } else if (sum < totalPieces) {
+                badge.className = "font-extrabold text-amber-600";
+                badge.textContent = `Add ${totalPieces - sum} more (${sum}/${totalPieces})`;
+                recalculateTotals();
+                return false;
+            } else {
+                badge.className = "font-extrabold text-red-600";
+                badge.textContent = `Remove ${sum - totalPieces} (${sum}/${totalPieces})`;
+                recalculateTotals();
+                return false;
+            }
+        }
+
+        function adjustQty(delta) {
+            const input = document.getElementById("qtyInput");
+            let val = (parseInt(input.value, 10) || 1) + delta;
+            if (val < 1) val = 1;
+            if (val > 50) val = 50;
+            input.value = val;
+            onQtyInputChanged();
+        }
+
+        function onQtyInputChanged() {
+            if (isMixMode) {
+                resetMixInputs();
+            }
+            recalculateTotals();
+        }
+
+        function getCalculatedNumbers() {
+            const type = getOrderType();
+            const rawQty = Math.max(1, parseInt(document.getElementById("qtyInput").value, 10) || 1);
+            const totalPieces = type === "Bundle" ? rawQty * 3 : rawQty;
+            const totalAmount = type === "Bundle" ? rawQty * 5.00 : rawQty * 2.00;
+            return { type, rawQty, totalPieces, totalAmount };
+        }
+
+        function getSelectedFlavourSummary() {
+            if (isMixMode) {
+                const c = Math.max(0, parseInt(document.getElementById("mixChoc").value, 10) || 0);
+                const s = Math.max(0, parseInt(document.getElementById("mixStraw").value, 10) || 0);
+                const b = Math.max(0, parseInt(document.getElementById("mixBlue").value, 10) || 0);
+                const items = [];
+                if (c > 0) items.push(`Chocolate (${c})`);
+                if (s > 0) items.push(`Strawberry (${s})`);
+                if (b > 0) items.push(`Blueberry (${b})`);
+                return items.length ? items.join(", ") : "Mixed Flavours";
+            }
+            return document.querySelector('input[name="flavour"]:checked').value;
+        }
+
+        function recalculateTotals() {
+            const { type, rawQty, totalPieces, totalAmount } = getCalculatedNumbers();
+            const flavourSummary = getSelectedFlavourSummary();
+
+            document.getElementById("qtyBadge").textContent = type === "Bundle"
+                ? `${rawQty} Bundle${rawQty > 1 ? "s" : ""} (${totalPieces} O-Buns)`
+                : `${totalPieces} O-Bun${totalPieces > 1 ? "s" : ""} Total`;
+
+            // Show mix button whenever totalPieces > 1
+            const toggleMixBtn = document.getElementById("toggleMixBtn");
+            if (totalPieces > 1) {
+                toggleMixBtn.classList.remove("hidden");
+            } else {
+                toggleMixBtn.classList.add("hidden");
+                if (isMixMode) {
+                    isMixMode = false;
+                    document.getElementById("singleFlavourBox").classList.remove("hidden");
+                    document.getElementById("mixFlavourBox").classList.add("hidden");
+                }
+            }
+
+            // Upsell notice when Single >= 3
+            const upsell = document.getElementById("upsellBanner");
+            if (type === "Single" && rawQty >= 3) {
+                upsell.classList.remove("hidden");
+            } else {
+                upsell.classList.add("hidden");
+            }
+
+            document.getElementById("previewType").textContent = type === "Bundle" ? "Bundle (3 for RM5)" : "Single";
+            document.getElementById("previewFlavour").textContent = flavourSummary;
+            document.getElementById("previewQty").textContent = `${totalPieces} O-Bun${totalPieces > 1 ? "s" : ""}`;
+            document.getElementById("previewTotal").textContent = `RM ${totalAmount.toFixed(2)}`;
+
+            const savingsRow = document.getElementById("previewSavingsRow");
+            if (type === "Bundle") {
+                const saved = (totalPieces * 2.00) - totalAmount;
+                savingsRow.classList.remove("hidden");
+                document.getElementById("previewSavings").textContent = `- RM ${saved.toFixed(2)}`;
+            } else {
+                savingsRow.classList.add("hidden");
+            }
+
+            return { type, rawQty, totalPieces, totalAmount, flavourSummary };
+        }
+
+        function handleCheckoutSubmit(event) {
+            event.preventDefault();
+
+            const customerName = document.getElementById("custNameInput").value.trim();
+            if (!customerName) {
+                showToast("Please enter Customer Name.", "error");
+                return;
+            }
+
+            const calc = recalculateTotals();
+            if (isMixMode && !validateMixCounts()) {
+                showToast(`Please distribute all ${calc.totalPieces} O-Buns across flavours.`, "error");
+                return;
+            }
+
+            const phone = document.getElementById("custPhoneInput").value.trim();
+            const notes = document.getElementById("orderNotesInput").value.trim();
+            const orderId = getNextOrderId();
+
+            const newOrder = {
+                id: orderId,
+                customerName,
+                phone,
+                notes,
+                orderType: calc.type,
+                flavour: calc.flavourSummary,
+                quantity: calc.totalPieces,
+                amount: calc.totalAmount,
+                status: "Pending Payment",
+                createdAt: new Date().toISOString(),
+                paymentNotes: "",
+                screenshot: null
+            };
+
+            orders.unshift(newOrder);
+            persistOrders();
+            activeOrderId = orderId;
+
+            // Reset form
+            document.getElementById("custNameInput").value = "";
+            document.getElementById("custPhoneInput").value = "";
+            document.getElementById("orderNotesInput").value = "";
+            document.getElementById("qtyInput").value = 1;
+            isMixMode = false;
+            document.getElementById("singleFlavourBox").classList.remove("hidden");
+            document.getElementById("mixFlavourBox").classList.add("hidden");
+            recalculateTotals();
+
+            showToast(`Order ${orderId} created! Redirecting to QR Checkout...`, "info");
+            switchView("checkout");
+        }
+
+        // =========================================================================
+        // 6. DEDICATED READ-ONLY QR CHECKOUT PAGE & SCREENSHOT SUBMISSION
+        // =========================================================================
+        function openCheckoutForOrder(orderId) {
+            activeOrderId = orderId;
+            switchView("checkout");
+        }
+
+        function renderCheckoutPage() {
+            let order = orders.find(o => o.id === activeOrderId);
+            if (!order) {
+                order = orders.find(o => o.status === "Pending Payment") || orders[0];
+                if (order) activeOrderId = order.id;
+            }
+
+            const emptyEl = document.getElementById("checkoutEmptyState");
+            const activeEl = document.getElementById("checkoutActiveWrapper");
+
+            if (!order) {
+                emptyEl.classList.remove("hidden");
+                activeEl.classList.add("hidden");
+                return;
+            }
+
+            emptyEl.classList.add("hidden");
+            activeEl.classList.remove("hidden");
+
+            syncQrImages();
+
+            const amountFormatted = `RM ${Number(order.amount).toFixed(2)}`;
+            document.getElementById("coHeaderOrderId").textContent = order.id;
+            document.getElementById("coGridOrderId").textContent = order.id;
+            document.getElementById("coCustomerName").textContent = order.customerName;
+            document.getElementById("coFlavour").textContent = order.flavour;
+            document.getElementById("coQuantity").textContent = `${order.quantity} O-Bun${order.quantity > 1 ? "s" : ""}`;
+            document.getElementById("coOrderType").textContent = order.orderType === "Bundle" ? "Bundle (3 for RM5)" : "Single";
+            document.getElementById("coTotalDue").textContent = amountFormatted;
+
+            document.getElementById("coQrAmountCallout").textContent = amountFormatted;
+            document.getElementById("coStepAmount").textContent = amountFormatted;
+            document.getElementById("fullscreenAmountCaption").textContent = `Order ${order.id} • Total Amount Due: ${amountFormatted}`;
+
+            const statusBadge = document.getElementById("coStatusBadge");
+            const madeBtnWrap = document.getElementById("coMadePaymentBtnWrap");
+            const submittedBanner = document.getElementById("coSubmittedBanner");
+            const proofSection = document.getElementById("coProofFormSection");
+
+            statusBadge.textContent = order.status;
+            proofSection.classList.add("hidden");
+
+            if (order.status === "Pending Payment" || order.status === "Payment Rejected") {
+                statusBadge.className = order.status === "Payment Rejected"
+                    ? "px-3 py-1 rounded-full text-xs font-extrabold bg-red-100 text-red-800"
+                    : "px-3 py-1 rounded-full text-xs font-extrabold bg-amber-300 text-amber-950";
+                madeBtnWrap.classList.remove("hidden");
+                submittedBanner.classList.add("hidden");
+            } else {
+                statusBadge.className = "px-3 py-1 rounded-full text-xs font-extrabold bg-emerald-100 text-emerald-900";
+                madeBtnWrap.classList.add("hidden");
+                submittedBanner.classList.remove("hidden");
+            }
+        }
+
+        function openFullscreenQR() {
+            const modal = document.getElementById("fullscreenQrModal");
+            const img = document.getElementById("fullscreenQrImage");
+            img.src = getActiveQrSrc();
+            modal.classList.remove("hidden");
+            modal.classList.add("flex");
+        }
+
+        function closeFullscreenQR() {
+            const modal = document.getElementById("fullscreenQrModal");
+            modal.classList.add("hidden");
+            modal.classList.remove("flex");
+        }
+
+        function revealPaymentConfirmationForm() {
+            const order = orders.find(o => o.id === activeOrderId);
+            if (!order) return;
+
+            pendingProofDataUrl = null;
+            document.getElementById("proofScreenshotInput").value = "";
+            document.getElementById("proofUploadPrompt").classList.remove("hidden");
+            document.getElementById("proofUploadPreviewWrap").classList.add("hidden");
+
+            document.getElementById("proofCustName").value = order.customerName;
+            document.getElementById("proofOrderId").value = order.id;
+            document.getElementById("proofAmount").value = `RM ${Number(order.amount).toFixed(2)}`;
+            document.getElementById("proofNotesInput").value = "";
+
+            const section = document.getElementById("coProofFormSection");
+            section.classList.remove("hidden");
+            section.scrollIntoView({ behavior: "smooth", block: "start" });
+        }
+
+        function handleProofScreenshotSelected(event) {
+            const file = event.target.files[0];
+            if (!file) return;
+
+            if (!file.type.startsWith("image/")) {
+                showToast("Please upload a valid image screenshot.", "error");
+                return;
+            }
+
+            const reader = new FileReader();
+            reader.onload = function(e) {
+                pendingProofDataUrl = e.target.result;
+                document.getElementById("proofUploadPrompt").classList.add("hidden");
+                document.getElementById("proofUploadPreviewWrap").classList.remove("hidden");
+                document.getElementById("proofUploadPreviewImg").src = pendingProofDataUrl;
+            };
+            reader.readAsDataURL(file);
+        }
+
+        function handleProofFormSubmit(event) {
+            event.preventDefault();
+            const order = orders.find(o => o.id === activeOrderId);
+            if (!order) return;
+
+            if (!pendingProofDataUrl) {
+                showToast("Please upload your payment receipt screenshot.", "error");
+                return;
+            }
+
+            order.screenshot = pendingProofDataUrl;
+            order.paymentNotes = document.getElementById("proofNotesInput").value.trim();
+            order.status = "Payment Submitted";
+
+            try {
+                persistOrders();
+            } catch (err) {
+                showToast("Screenshot file is too large for browser Local Storage.", "error");
+                return;
+            }
+
+            renderCheckoutPage();
+            renderAdminOrdersTable();
+            showToast(`Payment proof for ${order.id} submitted!`, "success");
+        }
+
+        // =========================================================================
+        // 7. ADMIN DASHBOARD, KPIS & VERIFICATION MODAL
+        // =========================================================================
+        function updateAdminKpis() {
+            const now = new Date();
+            const todayYear = now.getFullYear();
+            const todayMonth = now.getMonth();
+            const todayDate = now.getDate();
+
+            let total = orders.length;
+            let pending = 0;
+            let submitted = 0;
+            let completed = 0;
+            let salesToday = 0;
+            let salesMonth = 0;
+
+            orders.forEach(o => {
+                if (o.status === "Pending Payment") {
+                    pending++;
+                } else if (o.status === "Payment Submitted") {
+                    submitted++;
+                } else if (o.status === "Payment Received" || o.status === "Completed") {
+                    completed++;
+                    const d = new Date(o.createdAt);
+                    if (d.getFullYear() === todayYear && d.getMonth() === todayMonth) {
+                        salesMonth += Number(o.amount) || 0;
+                        if (d.getDate() === todayDate) {
+                            salesToday += Number(o.amount) || 0;
+                        }
+                    }
+                }
+            });
+
+            document.getElementById("kpiTotalOrders").textContent = total;
+            document.getElementById("kpiPendingPayments").textContent = pending;
+            document.getElementById("kpiSubmittedPayments").textContent = submitted;
+            document.getElementById("kpiCompletedPayments").textContent = completed;
+            document.getElementById("kpiSalesToday").textContent = `RM ${salesToday.toFixed(2)}`;
+            document.getElementById("kpiSalesMonth").textContent = `RM ${salesMonth.toFixed(2)}`;
+
+            const navBadge = document.getElementById("navBadgeSubmitted");
+            if (submitted > 0) {
+                navBadge.textContent = submitted;
+                navBadge.classList.remove("hidden");
+            } else {
+                navBadge.classList.add("hidden");
+            }
+        }
+
+        function setStatusFilter(status) {
+            currentStatusFilter = status;
+            document.querySelectorAll(".filter-tab").forEach(btn => {
+                btn.className = "filter-tab px-3 py-1.5 rounded-xl text-xs font-bold bg-gray-100 text-gray-600 hover:bg-gray-200";
+            });
+            const active = document.getElementById(`tab-${status}`);
+            if (active) {
+                active.className = "filter-tab px-3 py-1.5 rounded-xl text-xs font-bold bg-shopee-500 text-white";
+            }
+            renderAdminOrdersTable();
+        }
+
+        function renderStatusBadge(status) {
+            const styles = {
+                "Pending Payment": "bg-gray-100 text-gray-700 border-gray-200",
+                "Payment Submitted": "bg-amber-100 text-amber-800 border-amber-300",
+                "Payment Received": "bg-blue-100 text-blue-800 border-blue-200",
+                "Completed": "bg-emerald-100 text-emerald-800 border-emerald-200",
+                "Payment Rejected": "bg-red-100 text-red-700 border-red-200"
+            };
+            const cls = styles[status] || styles["Pending Payment"];
+            return `<span class="inline-block px-2.5 py-1 rounded-full text-xs font-bold border ${cls}">${status}</span>`;
+        }
+
+        function renderAdminOrdersTable() {
+            const tbody = document.getElementById("adminOrdersBody");
+            const q = (document.getElementById("adminSearchInput").value || "").trim().toLowerCase();
+
+            const filtered = orders.filter(o => {
+                const matchStatus = currentStatusFilter === "ALL" || o.status === currentStatusFilter;
+                const matchQuery =
+                    o.id.toLowerCase().includes(q) ||
+                    o.customerName.toLowerCase().includes(q) ||
+                    o.flavour.toLowerCase().includes(q) ||
+                    (o.phone && o.phone.toLowerCase().includes(q));
+                return matchStatus && matchQuery;
+            });
+
+            if (filtered.length === 0) {
+                tbody.innerHTML = `
+                    <tr>
+                        <td colspan="9" class="py-12 text-center text-gray-400 font-semibold text-sm">
+                            No matching O-Bun orders found.
+                        </td>
+                    </tr>
+                `;
+                return;
+            }
+
+            tbody.innerHTML = filtered.map(order => {
+                const dateStr = new Date(order.createdAt).toLocaleString("en-MY", {
+                    day: "2-digit", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit"
+                });
+
+                return `
+                    <tr class="hover:bg-orange-50/40 transition-colors">
+                        <td class="py-3.5 px-4 align-middle whitespace-nowrap">
+                            <span class="font-mono font-extrabold text-xs text-shopee-600 bg-shopee-50 px-2 py-1 rounded-md">${order.id}</span>
+                        </td>
+                        <td class="py-3.5 px-4 align-middle">
+                            <div class="font-bold text-gray-900 text-xs sm:text-sm">${order.customerName}</div>
+                            ${order.phone ? `<div class="text-[11px] text-gray-500">${order.phone}</div>` : ""}
+                            ${order.notes ? `<div class="text-[11px] text-gray-400 italic max-w-[160px] truncate" title="${order.notes}">${order.notes}</div>` : ""}
+                        </td>
+                        <td class="py-3.5 px-4 align-middle text-xs font-semibold text-gray-700">${order.flavour}</td>
+                        <td class="py-3.5 px-4 align-middle whitespace-nowrap text-xs font-extrabold text-gray-900">${order.quantity} pcs</td>
+                        <td class="py-3.5 px-4 align-middle whitespace-nowrap text-xs font-medium text-gray-600">${order.orderType}</td>
+                        <td class="py-3.5 px-4 align-middle whitespace-nowrap font-extrabold text-sm text-gray-900">RM ${Number(order.amount).toFixed(2)}</td>
+                        <td class="py-3.5 px-4 align-middle whitespace-nowrap">${renderStatusBadge(order.status)}</td>
+                        <td class="py-3.5 px-4 align-middle whitespace-nowrap text-xs text-gray-500">${dateStr}</td>
+                        <td class="py-3.5 px-4 align-middle whitespace-nowrap text-right">
+                            <div class="inline-flex items-center justify-end gap-1.5">
+                                <button type="button" onclick="openVerifyModal('${order.id}')" class="px-3 py-1.5 rounded-lg ${order.status === "Payment Submitted" ? "bg-shopee-500 hover:bg-shopee-600 text-white shadow-xs" : "bg-shopee-50 text-shopee-600 hover:bg-shopee-500 hover:text-white"} text-xs font-bold transition-colors">
+                                    ${order.screenshot ? "Verify Proof" : "Manage"}
+                                </button>
+                                <button type="button" onclick="openCheckoutForOrder('${order.id}')" class="px-2.5 py-1.5 rounded-lg bg-gray-100 hover:bg-gray-200 text-gray-700 text-xs font-bold transition-colors">
+                                    QR Page
+                                </button>
+                            </div>
+                        </td>
+                    </tr>
+                `;
+            }).join("");
+        }
+
+        function openVerifyModal(orderId) {
+            const order = orders.find(o => o.id === orderId);
+            if (!order) return;
+
+            document.getElementById("verifyModalHeader").textContent = `${order.id} • ${order.status}`;
+            document.getElementById("verifyCustName").textContent = order.customerName;
+            document.getElementById("verifyCustPhone").textContent = order.phone || "Not provided";
+            document.getElementById("verifyOrderNotes").textContent = order.notes || "None";
+            document.getElementById("verifyOrderItems").textContent = `${order.quantity}x O-Bun (${order.flavour}) — ${order.orderType}`;
+            document.getElementById("verifyOrderAmount").textContent = `RM ${Number(order.amount).toFixed(2)}`;
+            document.getElementById("verifyPaymentNotes").textContent = order.paymentNotes || "None";
+
+            const proofImg = document.getElementById("verifyScreenshotImg");
+            const noProofMsg = document.getElementById("verifyNoScreenshotMsg");
+            if (order.screenshot) {
+                proofImg.src = order.screenshot;
+                proofImg.classList.remove("hidden");
+                noProofMsg.classList.add("hidden");
+            } else {
+                proofImg.classList.add("hidden");
+                noProofMsg.classList.remove("hidden");
+            }
+
+            document.getElementById("verifyConfirmBtn").onclick = () => {
+                setOrderStatus(order.id, "Payment Received");
+                closeVerifyModal();
+            };
+
+            document.getElementById("verifyCompleteBtn").onclick = () => {
+                setOrderStatus(order.id, "Completed");
+                closeVerifyModal();
+            };
+
+            document.getElementById("verifyRejectBtn").onclick = () => {
+                setOrderStatus(order.id, "Payment Rejected");
+                closeVerifyModal();
+            };
+
+            document.getElementById("verifyDeleteBtn").onclick = () => {
+                closeVerifyModal();
+                confirmDeleteOrder(order.id);
+            };
+
+            const modal = document.getElementById("verifyProofModal");
+            modal.classList.remove("hidden");
+            modal.classList.add("flex");
+        }
+
+        function closeVerifyModal() {
+            const modal = document.getElementById("verifyProofModal");
+            modal.classList.add("hidden");
+            modal.classList.remove("flex");
+        }
+
+        function setOrderStatus(orderId, status) {
+            const order = orders.find(o => o.id === orderId);
+            if (!order) return;
+
+            order.status = status;
+            persistOrders();
+            renderAdminOrdersTable();
+
+            if (activeOrderId === orderId && !document.getElementById("view-checkout").classList.contains("hidden")) {
+                renderCheckoutPage();
+            }
+
+            showToast(`${orderId} updated to "${status}"`, status === "Payment Rejected" ? "error" : "success");
+        }
+
+        // =========================================================================
+        // 8. CONFIRMATION DIALOG
+        // =========================================================================
+        function openConfirmDialog(title, msg, onConfirm) {
+            document.getElementById("confirmDialogTitle").textContent = title;
+            document.getElementById("confirmDialogMsg").textContent = msg;
+            document.getElementById("confirmDialogYesBtn").onclick = () => {
+                onConfirm();
+                closeConfirmDialog();
+            };
+            const dlg = document.getElementById("confirmDialog");
+            dlg.classList.remove("hidden");
+            dlg.classList.add("flex");
+        }
+
+        function closeConfirmDialog() {
+            const dlg = document.getElementById("confirmDialog");
+            dlg.classList.add("hidden");
+            dlg.classList.remove("flex");
+        }
+
+        function confirmDeleteOrder(orderId) {
+            openConfirmDialog(
+                `Delete Order ${orderId}?`,
+                "This order will be permanently removed from Local Storage.",
+                () => {
+                    orders = orders.filter(o => o.id !== orderId);
+                    persistOrders();
+                    renderAdminOrdersTable();
+                    if (activeOrderId === orderId) activeOrderId = null;
+                    showToast(`Order ${orderId} deleted.`, "warning");
+                }
+            );
+        }
+
+        function confirmResetSampleOrders() {
+            openConfirmDialog(
+                "Reset Orders to Sample Data?",
+                "This restores default sample orders while keeping your saved QR image intact.",
+                () => {
+                    orders = buildSampleOrders();
+                    activeOrderId = null;
+                    persistOrders();
+                    renderAdminOrdersTable();
+                    if (!document.getElementById("view-checkout").classList.contains("hidden")) {
+                        renderCheckoutPage();
+                    }
+                    showToast("Sample orders restored!", "info");
+                }
+            );
+        }
+
+        window.addEventListener("DOMContentLoaded", initApp);
+    </script>
+</body>
+</html>
